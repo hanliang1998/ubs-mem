@@ -1,4 +1,59 @@
-# 多提供节点共享内存测试工具
+# 测试工具
+
+`test/tools` 下的程序用于硬件环境功能验证，不属于自动运行的单元测试。
+运行时需要 UB 硬件、已启动的 UBS Engine 和 `ubsmd`，以及与示例相同的接口权限。
+
+## 共享内存与内存借用
+
+`benchmarks/ubsm_shmem_test.cpp` 按官方共享内存用法创建、映射、写入并校验一块共享内存：
+
+1. 初始化 SDK。
+2. 在指定共享域（默认 `default`）创建共享内存。
+3. `UBSM_FLAG_CACHE` 下以 `PROT_NONE` 映射，再通过 `ubsmem_shmem_set_ownership` 获取写权限；`NONCACHE` / `ONLY_IMPORT_NONCACHE` 直接以读写权限映射。
+4. 在对象头部、中部和尾部写入标记并读回。
+5. Cache 模式释放权限刷新 cache，再以只读权限校验。
+6. 解除映射、删除对象并释放 SDK。
+
+`benchmarks/ubsm_lease_test.cpp` 按官方借用用法申请、写入并释放远端内存：
+
+1. 初始化 SDK，打印集群内存统计。
+2. 调用 `ubsmem_lease_malloc` 从指定共享域借入内存（默认 FD 借用）。
+3. 向整段对端内存写入 `Leased-memory：` 后接填充字符：若当前已是全 `0` 填充，则改为全 `1`；否则用 `0` 填满。
+4. 读回校验后再次打印集群统计。若指定 `--hold-seconds`，在释放前保持映射，便于出借端检查。
+5. 调用 `ubsmem_lease_free` 释放。
+
+### 编译
+
+```shell
+cmake -S . -B build/tools -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_TEST=ON -DDEBUG_UT=OFF -DDEBUG_FUZZ=OFF -DENABLE_PTRACER=OFF
+cmake --build build/tools --target ubsm_shmem_test ubsm_lease_test --parallel 8
+```
+
+程序位于 `build/tools/test/tools/benchmarks/`。执行 `install` 目标时安装到 `output_test/bin`。
+
+### 运行
+
+```shell
+# 共享内存：默认 128 MiB，CACHE
+./build/tools/test/tools/benchmarks/ubsm_shmem_test
+
+# 共享内存：NONCACHE
+./build/tools/test/tools/benchmarks/ubsm_shmem_test --flags 0x2
+
+# 借用：默认 128 MiB，FD 借用
+./build/tools/test/tools/benchmarks/ubsm_lease_test
+
+# 借用：远端 NUMA 呈现
+./build/tools/test/tools/benchmarks/ubsm_lease_test --flags 0x40
+
+# 借用后保持映射 60 秒，便于出借端检查 mem_lend / OBMM export
+./build/tools/test/tools/benchmarks/ubsm_lease_test --hold-seconds 60
+```
+
+`--size` 单位为字节，必须是 4 MiB 的正整数倍。`--log-level`：0=debug、1=info、2=warning、3=error、4=critical。`--hold-seconds` 仅借用测试有效，范围 0..86400，默认 0（写完立即释放）。
+
+## 多提供节点共享内存测试工具
 
 `multi_provider_shmem_test.cpp`由原 `example/03_multi_provider_shmem.cpp` 迁移，
 用于硬件环境下的功能验证，不属于自动运行的单元测试。
