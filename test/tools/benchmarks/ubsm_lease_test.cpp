@@ -14,10 +14,11 @@
  * Hardware functional test for UBS Memory lease (borrow).
  * Usage: ./ubsm_lease_test [--size BYTES] [--flags FLAGS] [--log-level 0..4] [--region NAME]
  * Default: 128 MiB, flags=0 (FD borrow), info log, region "default"
+ * After mapping, write "Leased-memory：" and fill the rest with '0'. If that
+ * zeros sentence is already present, fill the rest with '1' instead.
  */
 
-#include <unistd.h>
-
+#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -30,9 +31,10 @@ namespace {
 constexpr size_t DEFAULT_SIZE = 128UL * 1024UL * 1024UL;
 constexpr size_t SIZE_ALIGN = 4UL * 1024UL * 1024UL;
 constexpr size_t NUMA_MIN_SIZE = 128UL * 1024UL * 1024UL;
-constexpr size_t MARK_SIZE = 64;
 constexpr char DEFAULT_REGION[] = "default";
-constexpr char MESSAGE[] = "ubs-mem lease test";
+// Fullwidth colon matches the requested sentence: "Leased-memory：00000...."
+constexpr char SENTENCE_PREFIX[] = "Leased-memory：";
+constexpr size_t SENTENCE_PREFIX_LEN = sizeof(SENTENCE_PREFIX) - 1;
 
 struct TestConfig {
     size_t size{DEFAULT_SIZE};
@@ -40,14 +42,6 @@ struct TestConfig {
     int logLevel{1};
     const char *region{DEFAULT_REGION};
 };
-
-struct DataMark {
-    char message[32];
-    uint64_t pid;
-    uint64_t size;
-    uint64_t offset;
-};
-static_assert(sizeof(DataMark) <= MARK_SIZE, "DataMark must fit in MARK_SIZE");
 
 bool ParseUnsigned(const char *text, int base, uint64_t &value)
 {
@@ -149,34 +143,46 @@ void PrintClusterStats(const char *title)
     }
 }
 
-void FillMark(DataMark &mark, uint64_t offset, size_t size)
+bool HasFilledSentence(const unsigned char *base, size_t size, char fill)
 {
-    std::memset(&mark, 0, sizeof(mark));
-    std::snprintf(mark.message, sizeof(mark.message), "%s", MESSAGE);
-    mark.pid = static_cast<uint64_t>(getpid());
-    mark.size = size;
-    mark.offset = offset;
+    if (size <= SENTENCE_PREFIX_LEN) {
+        return false;
+    }
+    if (std::memcmp(base, SENTENCE_PREFIX, SENTENCE_PREFIX_LEN) != 0) {
+        return false;
+    }
+    return std::all_of(base + SENTENCE_PREFIX_LEN, base + size,
+                       [fill](unsigned char value) { return value == static_cast<unsigned char>(fill); });
 }
 
-bool WriteAndCheckMarks(void *address, size_t size)
+void WriteFilledSentence(unsigned char *base, size_t size, char fill)
 {
+    std::memcpy(base, SENTENCE_PREFIX, SENTENCE_PREFIX_LEN);
+    std::memset(base + SENTENCE_PREFIX_LEN, fill, size - SENTENCE_PREFIX_LEN);
+}
+
+void PrintSentencePreview(const unsigned char *base, size_t size, char fill)
+{
+    char preview[64] = {};
+    const size_t previewLen = std::min(size, sizeof(preview) - 1);
+    std::memcpy(preview, base, previewLen);
+    std::printf("Remote sentence fill='%c' size=%zu prefix+head: %s\n", fill, size, preview);
+}
+
+bool WriteLeaseSentence(void *address, size_t size)
+{
+    if (size <= SENTENCE_PREFIX_LEN) {
+        std::fprintf(stderr, "Leased size %zu is too small for the sentence prefix.\n", size);
+        return false;
+    }
     auto *base = static_cast<unsigned char *>(address);
-    const uint64_t offsets[] = {0, size / 2, size - MARK_SIZE};
-    DataMark expected{};
-    DataMark actual{};
-    for (uint64_t offset : offsets) {
-        FillMark(expected, offset, size);
-        std::memcpy(base + offset, &expected, sizeof(expected));
+    const char fill = HasFilledSentence(base, size, '0') ? '1' : '0';
+    WriteFilledSentence(base, size, fill);
+    if (!HasFilledSentence(base, size, fill)) {
+        std::fprintf(stderr, "Failed to verify leased-memory sentence filled with '%c'.\n", fill);
+        return false;
     }
-    for (uint64_t offset : offsets) {
-        FillMark(expected, offset, size);
-        std::memcpy(&actual, base + offset, sizeof(actual));
-        if (std::memcmp(&actual, &expected, sizeof(expected)) != 0) {
-            std::fprintf(stderr, "Leased-memory data verification failed at offset %llu.\n",
-                         static_cast<unsigned long long>(offset));
-            return false;
-        }
-    }
+    PrintSentencePreview(base, size, fill);
     return true;
 }
 
@@ -221,7 +227,7 @@ int RunLeaseTest(const TestConfig &config)
     std::printf("Leased %zu bytes from region=%s flags=0x%llx at %p\n", config.size, config.region,
                 static_cast<unsigned long long>(config.flags), address);
 
-    if (!WriteAndCheckMarks(address, config.size)) {
+    if (!WriteLeaseSentence(address, config.size)) {
         goto cleanup;
     }
     PrintClusterStats("after lease");
