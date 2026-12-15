@@ -19,6 +19,18 @@ TARGET_SECUREC_SHARE(ubsm_race_test)
 install(TARGETS ubsm_race_test DESTINATION ${MATRIX_MEM_TEST_BINARY_DIR}
         PERMISSIONS ${DAEMON_INSTALL_EXE_PERMISSIONS})
 
+add_executable(ubsm_shmem_test ubsm_shmem_test.cpp)
+target_include_directories(ubsm_shmem_test PRIVATE ${PROJECT_SOURCE_DIR}/src/app_lib/include)
+target_link_libraries(ubsm_shmem_test PRIVATE ubsm_sdk_shared)
+install(TARGETS ubsm_shmem_test DESTINATION ${MATRIX_MEM_TEST_BINARY_DIR}
+        PERMISSIONS ${DAEMON_INSTALL_EXE_PERMISSIONS})
+
+add_executable(ubsm_lease_test ubsm_lease_test.cpp)
+target_include_directories(ubsm_lease_test PRIVATE ${PROJECT_SOURCE_DIR}/src/app_lib/include)
+target_link_libraries(ubsm_lease_test PRIVATE ubsm_sdk_shared)
+install(TARGETS ubsm_lease_test DESTINATION ${MATRIX_MEM_TEST_BINARY_DIR}
+        PERMISSIONS ${DAEMON_INSTALL_EXE_PERMISSIONS})
+
 # 创建共享库
 add_library(decrypt SHARED decrypt_example.cpp)
 
