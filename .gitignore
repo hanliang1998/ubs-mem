@@ -1,7 +1,9 @@
 # Default ignored files
 cmake-build-*
+# Out-of-tree CMake build used for IDE IntelliSense (see scripts/setup-vscode-intellisense.sh).
+/cmake-build/
+/compile_commands.json
 .idea
-.vscode
 .cache
 *.swp
 *.swa

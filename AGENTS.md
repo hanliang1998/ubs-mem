@@ -125,6 +125,10 @@ minimum run the regular pre-commit checks and `git diff --check`.
   sanitizers, OpenSSL, clang tools, and pre-commit.
 - The dev container's post-create script initializes submodules and performs a
   smoke CMake configure with `BUILD_TEST=OFF` and `ENABLE_PTRACER=OFF`.
+- Tracked `.vscode/` files and `scripts/setup-vscode-intellisense.sh` configure
+  VS Code Go to Definition (Ctrl+click). Keep `editor.multiCursorModifier` as
+  `alt` so Ctrl+click jumps instead of adding extra cursors. Do not enable
+  Clangd together with `ms-vscode.cpptools`.
 - `build.sh` uses Ninja by default. `--jobs` takes precedence over the
   `BUILD_JOBS` environment variable.
 - Unit tests need `git`, `patch`, `libasan`, `openssl`, and `openssl-devel` in
@@ -185,7 +189,8 @@ packages the daemon, SDK libraries, configuration, headers, and systemd unit.
   fix branch. Check `git status` before editing and preserve unrelated local
   changes.
 - Keep each commit limited to one logical change. Do not commit build output,
-  coverage reports, modified third-party submodules, or editor metadata.
+  coverage reports, modified third-party submodules, or editor metadata other
+  than the tracked `.vscode` IntelliSense files.
 - Use a concise imperative subject with the existing project-style scope when
   useful, for example `docs: add AGENTS.md`.
 - For behavior changes, link or reference the relevant Issue, add or update

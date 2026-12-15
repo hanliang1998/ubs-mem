@@ -115,6 +115,23 @@ This uses `.devcontainer/devcontainer.json` to build the image, initialize the G
 check, and install the pre-commit hook automatically. Creating the container and initializing the submodules for the
 first time requires access to the package repositories and the repositories configured in `.gitmodules`.
 
+## VS Code go-to-definition (Ctrl+click)
+
+ubs-mem headers live in many directories, so VS Code will not jump to definitions until IntelliSense is configured.
+
+1. **File → Open Folder** on the **ubs-mem repository root** (the directory that contains `src/` and `CMakeLists.txt`).
+2. Install the [C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools) extension (`ms-vscode.cpptools`). Do not enable Clangd at the same time; the two language servers fight over Go to Definition.
+3. Pick `linux-aarch64` or `linux-x64` in the status bar, then `Ctrl+Shift+P` → `Developer: Reload Window`.
+4. If Ctrl+click adds extra cursors instead of jumping, set `editor.multiCursorModifier` to `alt` (already set in `.vscode/settings.json`).
+5. Optional, for more accurate jumps, generate a compilation database:
+
+```shell
+chmod +x scripts/setup-vscode-intellisense.sh
+./scripts/setup-vscode-intellisense.sh
+```
+
+Then `Ctrl+Shift+P` → `C/C++: Reset IntelliSense Database`. The committed `.vscode` include paths still allow in-tree jumps if cmake fails due to missing packages.
+
 ## Build the Project
 
 The repository provides the unified `build.sh` script. Use `-t` to select a direct build type such as debug or

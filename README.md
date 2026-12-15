@@ -107,6 +107,23 @@ sh run_dt.sh
 该方式会读取 `.devcontainer/devcontainer.json`，自动构建镜像、初始化 Git 子模块、执行 CMake 配置检查并安装 pre-commit hook。
 首次创建容器和初始化子模块时需要访问软件源及 `.gitmodules` 中配置的仓库。
 
+## VS Code 转到定义（Ctrl+单击）
+
+ubs-mem 头文件分散在多个目录，VS Code 默认找不到定义，Ctrl+单击不会跳转。
+
+1. 用「打开文件夹」打开 **ubs-mem 仓库根目录**（包含 `src/`、`CMakeLists.txt` 的那一层）。
+2. 安装扩展 [C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools)（`ms-vscode.cpptools`）。不要同时启用 Clangd，两个语言服务会抢「转到定义」。
+3. 状态栏选择配置 `linux-aarch64` 或 `linux-x64`，然后 `Ctrl+Shift+P` → `Developer: Reload Window`。
+4. 如果 Ctrl+单击变成了多光标，把 `editor.multiCursorModifier` 设为 `alt`（仓库 `.vscode/settings.json` 已设置）。
+5. 更准确的跳转（可选）需要生成编译数据库：
+
+```shell
+chmod +x scripts/setup-vscode-intellisense.sh
+./scripts/setup-vscode-intellisense.sh
+```
+
+然后 `Ctrl+Shift+P` → `C/C++: Reset IntelliSense Database`。仓库已提交 `.vscode` 配置，即使 cmake 因缺依赖失败，工程内部符号也可以跳转。
+
 ## 构建项目
 
 代码仓中提供了统一的编译构建脚本 `build.sh`。使用 `-t` 指定 debug、release 等直接编译类型：
