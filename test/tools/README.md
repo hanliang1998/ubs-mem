@@ -19,7 +19,8 @@
 1. 初始化 SDK，打印集群内存统计。
 2. 调用 `ubsmem_lease_malloc` 从指定共享域借入内存（默认 FD 借用）。
 3. 向整段对端内存写入 `Leased-memory：` 后接填充字符：若当前已是全 `0` 填充，则改为全 `1`；否则用 `0` 填满。
-4. 读回校验后再次打印集群统计，调用 `ubsmem_lease_free` 释放。
+4. 读回校验后再次打印集群统计。若指定 `--hold-seconds`，在释放前保持映射，便于出借端检查。
+5. 调用 `ubsmem_lease_free` 释放。
 
 ### 编译
 
@@ -45,9 +46,12 @@ cmake --build build/tools --target ubsm_shmem_test ubsm_lease_test --parallel 8
 
 # 借用：远端 NUMA 呈现
 ./build/tools/test/tools/benchmarks/ubsm_lease_test --flags 0x40
+
+# 借用后保持映射 60 秒，便于出借端检查 mem_lend / OBMM export
+./build/tools/test/tools/benchmarks/ubsm_lease_test --hold-seconds 60
 ```
 
-`--size` 单位为字节，必须是 4 MiB 的正整数倍。`--log-level`：0=debug、1=info、2=warning、3=error、4=critical。
+`--size` 单位为字节，必须是 4 MiB 的正整数倍。`--log-level`：0=debug、1=info、2=warning、3=error、4=critical。`--hold-seconds` 仅借用测试有效，范围 0..86400，默认 0（写完立即释放）。
 
 ## 多提供节点共享内存测试工具
 

@@ -12,11 +12,15 @@
 
 /*
  * Hardware functional test for UBS Memory lease (borrow).
- * Usage: ./ubsm_lease_test [--size BYTES] [--flags FLAGS] [--log-level 0..4] [--region NAME]
- * Default: 128 MiB, flags=0 (FD borrow), info log, region "default"
+ * Usage: ./ubsm_lease_test [--size BYTES] [--flags FLAGS] [--log-level 0..4]
+ *                         [--region NAME] [--hold-seconds SECONDS]
+ * Default: 128 MiB, flags=0 (FD borrow), info log, region "default", hold 0
  * After mapping, write "Leased-memory：" and fill the rest with '0'. If that
  * zeros sentence is already present, fill the rest with '1' instead.
+ * --hold-seconds keeps the mapping after the write so the lender can inspect it.
  */
+
+#include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -31,6 +35,7 @@ namespace {
 constexpr size_t DEFAULT_SIZE = 128UL * 1024UL * 1024UL;
 constexpr size_t SIZE_ALIGN = 4UL * 1024UL * 1024UL;
 constexpr size_t NUMA_MIN_SIZE = 128UL * 1024UL * 1024UL;
+constexpr unsigned MAX_HOLD_SECONDS = 86400;
 constexpr char DEFAULT_REGION[] = "default";
 // Fullwidth colon matches the requested sentence: "Leased-memory：00000...."
 constexpr char SENTENCE_PREFIX[] = "Leased-memory：";
@@ -40,6 +45,7 @@ struct TestConfig {
     size_t size{DEFAULT_SIZE};
     uint64_t flags{0};
     int logLevel{1};
+    unsigned holdSeconds{0};
     const char *region{DEFAULT_REGION};
 };
 
@@ -61,12 +67,14 @@ bool ParseUnsigned(const char *text, int base, uint64_t &value)
 void PrintUsage(const char *program)
 {
     std::fprintf(stderr,
-                 "Usage: %s [--size BYTES] [--flags FLAGS] [--log-level 0..4] [--region NAME]\n"
+                 "Usage: %s [--size BYTES] [--flags FLAGS] [--log-level 0..4] [--region NAME] "
+                 "[--hold-seconds SECONDS]\n"
                  "Lease/borrow functional test: malloc, write, verify, free.\n"
-                 "Default: size=%zu, flags=0 (FD borrow), log-level=1, region=default.\n"
+                 "Default: size=%zu, flags=0 (FD borrow), log-level=1, region=default, hold=0.\n"
                  "Size must be a positive multiple of 4 MiB. --flags accepts decimal or 0xHEX.\n"
-                 "UBSM_FLAG_MALLOC_WITH_NUMA (0x40) requires at least 128 MiB.\n",
-                 program, DEFAULT_SIZE);
+                 "UBSM_FLAG_MALLOC_WITH_NUMA (0x40) requires at least 128 MiB.\n"
+                 "--hold-seconds keeps the mapping after the write (0..%u) for lender inspection.\n",
+                 program, DEFAULT_SIZE, MAX_HOLD_SECONDS);
 }
 
 int ParseArgs(int argc, char *argv[], TestConfig &config)
@@ -104,6 +112,13 @@ int ParseArgs(int argc, char *argv[], TestConfig &config)
             config.logLevel = static_cast<int>(value);
         } else if (std::strcmp(argv[i], "--region") == 0) {
             config.region = argv[++i];
+        } else if (std::strcmp(argv[i], "--hold-seconds") == 0) {
+            uint64_t value = 0;
+            if (!ParseUnsigned(argv[++i], 10, value) || value > MAX_HOLD_SECONDS) {
+                std::fprintf(stderr, "--hold-seconds must be 0..%u.\n", MAX_HOLD_SECONDS);
+                return 1;
+            }
+            config.holdSeconds = static_cast<unsigned>(value);
         } else {
             std::fprintf(stderr, "Unknown option: %s\n", argv[i]);
             PrintUsage(argv[0]);
@@ -186,6 +201,20 @@ bool WriteLeaseSentence(void *address, size_t size)
     return true;
 }
 
+void HoldLease(unsigned seconds)
+{
+    if (seconds == 0) {
+        return;
+    }
+    std::printf("Holding leased mapping for %u seconds (pid=%ld) for lender-side inspection.\n", seconds,
+                static_cast<long>(getpid()));
+    std::fflush(stdout);
+    unsigned remaining = seconds;
+    while (remaining > 0) {
+        remaining = static_cast<unsigned>(::sleep(remaining));
+    }
+}
+
 int Initialize(const TestConfig &config, bool &initialized)
 {
     int ret = ubsmem_set_logger_level(config.logLevel);
@@ -231,6 +260,7 @@ int RunLeaseTest(const TestConfig &config)
         goto cleanup;
     }
     PrintClusterStats("after lease");
+    HoldLease(config.holdSeconds);
 
     ret = ubsmem_lease_free(address);
     if (ret != UBSM_OK) {
